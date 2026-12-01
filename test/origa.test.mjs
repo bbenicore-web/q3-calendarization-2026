@@ -142,6 +142,34 @@ test('origa groups tasks by file numbering and omits team names from person labe
   assert.match(labels, /1\.1 Сайт/);
 });
 
+test('origa tasks come only from the workbook task column', () => {
+  const sections = [
+    'САЙТ',
+    'Активация Сим',
+    'ЛК',
+    'T&B текущей абон базы',
+    'Клонирование Тарифа',
+    'Команда Монетизация (займ ресурса)',
+  ];
+  const shown = [...new Set(origa.entries.map((entry) => entry.task))];
+  assert.deepEqual(origa.droppedTasks, []);
+  assert.ok(origa.sourceTasks.length >= shown.length);
+  for (const task of shown) {
+    assert.ok(origa.sourceTasks.includes(task), task);
+  }
+  for (const section of sections) {
+    assert.equal(shown.includes(section), false, section);
+    assert.equal(origa.sourceTasks.includes(section), false, section);
+  }
+  const keys = origa.entries.map((entry) => `${entry.row}|${entry.role}|${entry.resource}`);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(shown.includes('4.1 T&B текущей абон базы'), false);
+  assert.equal(shown.includes('Перенос остатков др оператора'), false);
+  assert.ok(origa.sourceTasks.includes('4.1 T&B текущей абон базы'));
+  assert.ok(origa.sourceTasks.includes('Перенос остатков др оператора'));
+  assert.ok(origa.sourceTasks.includes('1.1 Сайт. Главная, каталог — карточка тарифа'));
+});
+
 test('anonymized origa timeline drops personal names', () => {
   const anon = anonymizeTimeline(origa);
   assert.equal(anon.personMode, false);

@@ -111,8 +111,8 @@ async function loadCatalog() {
     state.catalog = catalog.timelines || [];
     return catalog.default || state.catalog[0]?.id;
   } catch {
-    state.catalog = [{ id: 'h2-2026', title: '3–4Q 2026', period: '', file: 'data-h2-2026.json' }];
-    return 'h2-2026';
+    state.catalog = [{ id: 'origa-2026', title: 'РМ Орига', period: '12 октября 2026 — 10 мая 2027', file: 'data-origa-2026.json' }];
+    return 'origa-2026';
   }
 }
 

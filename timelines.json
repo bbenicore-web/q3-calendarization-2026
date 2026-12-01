@@ -1,12 +1,6 @@
 {
-  "default": "h2-2026",
+  "default": "origa-2026",
   "timelines": [
-    {
-      "id": "h2-2026",
-      "title": "3–4Q 2026",
-      "period": "29 июня — 28 декабря 2026",
-      "file": "data-h2-2026.json"
-    },
     {
       "id": "origa-2026",
       "title": "РМ Орига",
