@@ -1,4 +1,4 @@
-import { processTimeline, isVacation, roleMatrix, teamFull, weekCellLabel, rolePersonDays, capacityDeficits, formatMonthLabel, formatQuarterLabel, formatQuarterSpan, quartersFromWeeks, weeksInQuarters, WORK_DAYS_PER_MONTH } from './process.js';
+import { processTimeline, isVacation, roleMatrix, teamFull, weekCellLabel, rolePersonDays, capacityDeficits, formatMonthLabel, formatQuarterLabel, formatQuarterSpan, quartersFromWeeks, weeksInQuarters, WORK_DAYS_PER_MONTH, taskGroup } from './process.js';
 import { anonymizeTimeline, anonymizeRoster, isSharePage, shareDataPath } from './anon.js';
 
 const state = {
@@ -193,7 +193,7 @@ function bindStaticControls() {
   });
   const chips = document.getElementById('teamChips');
   chips.innerHTML = '';
-  state.teamKeys.forEach((key) => {
+  if (!personMode()) state.teamKeys.forEach((key) => {
     const cfg = state.data.teams[key];
     const chip = document.createElement('button');
     chip.className = 'chip on';
@@ -246,9 +246,9 @@ function bindStaticControls() {
 }
 
 function matchesFilters(entry) {
-  if (!state.activeTeams.has(entry.team)) return false;
+  if (!personMode() && !state.activeTeams.has(entry.team)) return false;
   if (state.role && entry.role !== state.role) return false;
-  if (state.type && entry.type !== state.type) return false;
+  if (!personMode() && state.type && entry.type !== state.type) return false;
   if (state.person && entry.resource !== state.person) return false;
   const vis = visibleWeekSet();
   if (entry.noCalendar) {
@@ -312,6 +312,10 @@ function syncModeChrome() {
   }
   const capacity = document.querySelector('#tabs [data-tab="capacity"]');
   if (capacity) capacity.hidden = enabled;
+  const typeSel = document.getElementById('typeFilter');
+  if (typeSel) typeSel.hidden = enabled;
+  const teamChips = document.getElementById('teamChips');
+  if (teamChips) teamChips.hidden = enabled;
   const conflictsTab = document.querySelector('#tabs [data-tab="conflicts"]');
   if (conflictsTab) conflictsTab.textContent = enabled ? 'Пересечения людей' : 'Пересечения';
   const legend = document.getElementById('legend');
@@ -615,9 +619,11 @@ function renderGantt() {
     return `<th class="${cls}" title="${esc(title)}">${esc(week.label)}</th>`;
   }).join('');
   const share = isSharePage();
-  const daysHeader = personMode() ? '<th data-col="declaredDays">чд</th>' : '';
+  const grouped = personMode();
+  document.querySelector('#ganttTable').classList.toggle('person-gantt', grouped);
+  const daysHeader = grouped ? '<th data-col="declaredDays">чд</th>' : '';
   thead.innerHTML = `<tr>
-    <th class="sticky-col col-team" data-col="team">Команда</th>
+    ${grouped ? '' : '<th class="sticky-col col-team" data-col="team">Команда</th>'}
     <th class="sticky-col col-task" data-col="task">Задача</th>
     <th data-col="resource">${share ? 'Специальность' : 'Ресурс'}</th>
     <th data-col="role">Роль</th>
@@ -626,14 +632,21 @@ function renderGantt() {
     ${weekHeaders}
   </tr>`;
 
-  const leading = (share ? 4 : 5) + (personMode() ? 1 : 0);
+  const leading = share ? 4 : 5;
   if (!entries.length) {
     tbody.innerHTML = `<tr><td colspan="${leading + weeks.length}" class="empty">Нет данных по фильтрам</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = entries.map((entry) => {
-    const cfg = state.data.teams[entry.team] || {};
+  const ordered = grouped && !state.sort.col ? [...entries].sort(compareByTask) : entries;
+  let lastGroup = '';
+  tbody.innerHTML = ordered.map((entry) => {
+    const cfg = grouped ? { color: '#3c6e86' } : (state.data.teams[entry.team] || {});
+    const group = grouped && !state.sort.col ? taskGroup(entry.task) : null;
+    const groupRow = group && group.label !== lastGroup
+      ? `<tr class="task-group"><td colspan="${leading + weeks.length}">${esc(group.label)}</td></tr>`
+      : '';
+    if (group) lastGroup = group.label;
     const cells = weeks.map((week) => {
       const value = entry.weeks[week.iso];
       const colCls = weekColumnClass(week, current, firstAfter);
@@ -658,9 +671,9 @@ function renderGantt() {
       return `<td class="${cls}" style="${bg}" title="${esc(title)}">${esc(shown)}</td>`;
     }).join('');
     const marks = entryMarks(entry);
-    const daysCell = personMode() ? declaredDaysCell(entry) : '';
-    return `<tr>
-      <td class="sticky-col col-team">${teamBadge(entry.team)}</td>
+    const daysCell = grouped ? declaredDaysCell(entry) : '';
+    return `${groupRow}<tr>
+      ${grouped ? '' : `<td class="sticky-col col-team">${teamBadge(entry.team)}</td>`}
       <td class="sticky-col col-task task-cell">${esc(entry.task)}${marks.map((mark) => `<span class="flag-note">${esc(mark)}</span>`).join('')}</td>
       <td>${esc(entry.resource)}</td>
       <td>${esc(entry.role)}</td>
@@ -671,6 +684,16 @@ function renderGantt() {
   }).join('');
 
   bindSort('#ganttTable', renderGantt);
+}
+
+function compareByTask(a, b) {
+  const left = taskGroup(a.task);
+  const right = taskGroup(b.task);
+  if (left.order !== right.order) return left.order - right.order;
+  if (!left.number && !right.number) return (a.row || 0) - (b.row || 0);
+  const number = left.number.localeCompare(right.number, 'ru', { numeric: true });
+  if (number) return number;
+  return (a.row || 0) - (b.row || 0);
 }
 
 function declaredDaysCell(entry) {
@@ -727,7 +750,6 @@ function renderPersonConflicts() {
     if (state.week && conflict.week !== state.week) return false;
     if (state.person && conflict.person !== state.person) return false;
     if (state.role && !(conflict.roles || []).includes(state.role)) return false;
-    if (!(conflict.teamKeys || []).some((key) => state.activeTeams.has(key))) return false;
     if (state.query && !`${conflict.person} ${conflict.tasks.join(' ')}`.toLowerCase().includes(state.query)) return false;
     return true;
   });
@@ -758,7 +780,7 @@ function renderVacations() {
     if (state.person && conflict.person !== state.person) return false;
     if (state.role && !conflict.tasks.some((task) => task.role === state.role)) return false;
     if (state.query && !`${conflict.person} ${conflict.tasks.map((task) => task.task).join(' ')}`.toLowerCase().includes(state.query)) return false;
-    return conflict.tasks.some((task) => state.activeTeams.has(task.team));
+    return true;
   });
   if (note) note.textContent = 'Работа человека в неделю, где у него отмечен отпуск. Отпуск сверяется по имени, а не по строке задачи.';
   thead.innerHTML = '<tr><th>Неделя</th><th>Исполнитель</th><th>Задачи</th><th>Откуда отпуск</th></tr>';
@@ -782,7 +804,6 @@ function renderDeadline() {
   const vis = visibleWeekSet();
   const rows = (state.data.afterDeadline || []).filter((item) => {
     if (!item.weeks.some((week) => vis.has(week.week))) return false;
-    if (!state.activeTeams.has(item.team)) return false;
     if (state.role && item.role !== state.role) return false;
     if (state.person && item.resource !== state.person) return false;
     if (state.week && !item.weeks.some((week) => week.week === state.week)) return false;
@@ -790,13 +811,12 @@ function renderDeadline() {
     return true;
   });
   if (note) note.textContent = 'Заливка на неделях после 19.02.2027. Красная колонка в файле — этот дедлайн, не неделя работ.';
-  thead.innerHTML = '<tr><th>Команда</th><th>Задача</th><th>Роль</th><th>Исполнитель</th><th>Недели</th></tr>';
+  thead.innerHTML = '<tr><th>Задача</th><th>Роль</th><th>Исполнитель</th><th>Недели</th></tr>';
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty">Нет работ после 19.02</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" class="empty">Нет работ после 19.02</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((item) => `<tr class="conflict-row">
-    <td>${teamBadge(item.team)}</td>
     <td>${esc(item.task)}</td>
     <td>${esc(item.role)}</td>
     <td>${esc(item.resource)}</td>
@@ -831,11 +851,26 @@ function renderNeeds() {
   </tr>`).join('');
 }
 
+function personWeekGroups() {
+  const groups = new Map();
+  for (const entry of state.data.entries) {
+    const group = taskGroup(entry.task);
+    if (!groups.has(group.label)) groups.set(group.label, group);
+  }
+  return [...groups.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, 'ru'));
+}
+
 function renderWeekly() {
   const thead = document.querySelector('#weeklyTable thead');
   const tbody = document.querySelector('#weeklyTable tbody');
-  const teamHeaders = state.teamKeys.map((key) => `<th>${esc(state.data.teams[key].full)}</th>`).join('');
-  thead.innerHTML = `<tr><th>Неделя</th><th>Всего</th>${teamHeaders}<th>Команды</th><th>Конфликты</th></tr>`;
+  const grouped = personMode();
+  const groups = grouped ? personWeekGroups() : [];
+  const teamHeaders = grouped
+    ? groups.map((group) => `<th>${esc(group.label)}</th>`).join('')
+    : state.teamKeys.map((key) => `<th>${esc(state.data.teams[key].full)}</th>`).join('');
+  thead.innerHTML = grouped
+    ? `<tr><th>Неделя</th><th>Всего</th>${teamHeaders}<th>Перегруз</th></tr>`
+    : `<tr><th>Неделя</th><th>Всего</th>${teamHeaders}<th>Команды</th><th>Конфликты</th></tr>`;
   const vis = visibleWeekSet();
   const rows = state.data.weekly.filter((week) => vis.has(week.week) && (!state.week || week.week === state.week));
   tbody.innerHTML = rows.map((week) => {
@@ -843,20 +878,29 @@ function renderWeekly() {
       ? (state.data.personConflicts || []).filter((conflict) => conflict.week === week.week)
       : [];
     const hasConflict = personMode() ? personHits.length > 0 : week.conflicts.length > 0;
-    const multiTeam = week.activeTeams.length >= 2;
+    const multiTeam = !grouped && week.activeTeams.length >= 2;
     const cls = hasConflict ? 'conflict-row' : (multiTeam ? 'multi-row' : '');
-    const conflicts = personMode()
+    const conflicts = grouped
       ? personHits.map((conflict) => `${conflict.person} (${conflict.days} чд)`).join('; ')
       : week.conflicts.map((item) => `${item.role} (${item.teams.join('+')})`).join('; ');
-    const teamCells = state.teamKeys.map((key) => {
-      const name = state.data.teams[key].full;
-      return `<td>${week.counts[name] ?? week.counts[key] ?? 0}</td>`;
-    }).join('');
+    const teamCells = grouped
+      ? groups.map((group) => {
+        const count = state.data.entries.filter((entry) => {
+          const value = entry.weeks && entry.weeks[week.week];
+          return value && taskGroup(entry.task).label === group.label;
+        }).length;
+        return `<td>${count}</td>`;
+      }).join('')
+      : state.teamKeys.map((key) => {
+        const name = state.data.teams[key].full;
+        return `<td>${week.counts[name] ?? week.counts[key] ?? 0}</td>`;
+      }).join('');
+    const teamsCell = grouped ? '' : `<td>${esc(week.activeTeams.join(', '))}</td>`;
     return `<tr class="${cls}">
       <td>${esc(week.weekLabel)}</td>
       <td><strong>${week.total}</strong></td>
       ${teamCells}
-      <td>${esc(week.activeTeams.join(', '))}</td>
+      ${teamsCell}
       <td style="color:var(--danger)">${esc(conflicts)}</td>
     </tr>`;
   }).join('');
@@ -873,9 +917,13 @@ function renderRoles() {
   ).join('')}</tr>`;
   tbody.innerHTML = matrix.map((row) => {
     const cells = row.cells.map((cell) => {
-      const count = cell.teams.length;
-      const cls = count >= 2 ? 'role-cell conflict' : (count === 1 ? 'role-cell one' : 'role-cell');
-      const title = count ? `${cell.teams.join(', ')} · занято ${cell.busy}` : 'нет загрузки';
+      const count = personMode() ? cell.busy : cell.teams.length;
+      const cls = personMode()
+        ? (count ? 'role-cell one' : 'role-cell')
+        : (count >= 2 ? 'role-cell conflict' : (count === 1 ? 'role-cell one' : 'role-cell'));
+      const title = personMode()
+        ? (count ? `занято ${count}` : 'нет загрузки')
+        : (count ? `${cell.teams.join(', ')} · занято ${cell.busy}` : 'нет загрузки');
       return `<td class="${cls}${cell.week === current ? ' current-week' : ''}" title="${esc(title)}">${count || ''}</td>`;
     }).join('');
     return `<tr><td><strong>${esc(row.role || '—')}</strong></td>${cells}</tr>`;
@@ -883,6 +931,15 @@ function renderRoles() {
 }
 
 function renderCapacity() {
+  if (personMode()) {
+    const note = document.getElementById('capacityNote');
+    if (note) note.textContent = '';
+    const head = document.querySelector('#capacityTable thead');
+    const body = document.querySelector('#capacityTable tbody');
+    if (head) head.innerHTML = '';
+    if (body) body.innerHTML = '';
+    return;
+  }
   const data = visibleCapacity();
   const note = document.getElementById('capacityNote');
   const keys = selectedQuarterKeys();

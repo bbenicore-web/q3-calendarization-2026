@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { anonymizeTimeline } from '../anon.js';
-import { processTimeline } from '../process.js';
+import { processTimeline, taskGroup } from '../process.js';
 
 const origa = JSON.parse(readFileSync(new URL('../data-origa-2026.json', import.meta.url), 'utf8'));
 const h2 = JSON.parse(readFileSync(new URL('../data-h2-2026.json', import.meta.url), 'utf8'));
@@ -120,6 +120,26 @@ test('origa name merges keep Vova apart from Aksenov and flag day-count mismatch
   assert.equal(card.declaredDays, 2);
   assert.equal(card.paintedDays, 5);
   assert.equal(card.daysMismatch, true);
+});
+
+test('origa groups tasks by file numbering and omits team names from person labels', () => {
+  assert.equal(taskGroup('1.4 ЛК. Смена ТП — витрина').label, '1.x');
+  assert.equal(taskGroup('2.1.1 Деталка. Цена и пречек').number, '2.1.1');
+  assert.equal(taskGroup('2.1.1 Деталка. Цена и пречек').label, '2.x');
+  assert.equal(taskGroup('3.5 Управление МегаКино в составе Комбо Мегасил').label, '3.x');
+  assert.equal(taskGroup('Лендинг Мегасил').label, 'Без номера');
+  assert.ok(taskGroup('1.2 Сайт').order < taskGroup('2.1 Деталка').order);
+  assert.ok(taskGroup('2.1 Деталка').number.localeCompare(taskGroup('2.1.1 Деталка').number, 'ru', { numeric: true }) < 0);
+
+  const processed = processTimeline(origa);
+  const labels = [
+    ...processed.personConflicts.flatMap((conflict) => conflict.tasks),
+    ...processed.needs.flatMap((item) => item.tasks),
+  ].join('\n');
+  for (const name of ['[Тарифы]', '[Монетизация]', '[Ева]', '[МегаИнтернет]', '[Exstra', '[Домашний', '[Контент]']) {
+    assert.equal(labels.includes(name), false, name);
+  }
+  assert.match(labels, /1\.1 Сайт/);
 });
 
 test('anonymized origa timeline drops personal names', () => {

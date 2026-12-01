@@ -288,10 +288,16 @@ export function formatWeekLabel(iso) {
   return `${day}.${month}`;
 }
 
-function personTaskLabel(teams, entry) {
-  const full = teamFull(teams, entry.team);
+export function taskGroup(task) {
+  const text = String(task || '').trim();
+  const match = text.match(/^(\d+)(?:\.\d+)*/);
+  if (!match) return { key: 'other', label: 'Без номера', order: 1000, number: '' };
+  return { key: match[1], label: `${match[1]}.x`, order: Number(match[1]), number: match[0] };
+}
+
+function personTaskLabel(entry) {
   const role = entry.role ? ` · ${entry.role}` : '';
-  return `[${full}] ${entry.task || ''}${role}`;
+  return `${entry.task || ''}${role}`;
 }
 
 export function personOverloads(data = {}) {
@@ -316,7 +322,7 @@ export function personOverloads(data = {}) {
       bucket.entries.push(entry);
       bucket.roles.add(entry.role || '');
       bucket.teamKeys.add(entry.team || '');
-      const label = personTaskLabel(teams, entry);
+      const label = personTaskLabel(entry);
       if (!bucket.tasks.includes(label)) bucket.tasks.push(label);
     }
   }
@@ -431,7 +437,7 @@ export function resourceNeeds(data = {}) {
       }
       const bucket = grouped.get(key);
       bucket.count += 1;
-      const label = personTaskLabel(data.teams || {}, entry);
+      const label = personTaskLabel(entry);
       if (!bucket.tasks.includes(label)) bucket.tasks.push(label);
     }
   }
