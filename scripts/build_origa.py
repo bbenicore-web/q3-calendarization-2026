@@ -273,6 +273,8 @@ def build(path: Path = DEFAULT_XLSX) -> dict:
     unparsed = []
     parse_notes = []
     blank_rows = []
+    source_tasks = []
+    seen_tasks = set()
     last_task = None
     last_ticket = ""
 
@@ -300,6 +302,9 @@ def build(path: Path = DEFAULT_XLSX) -> dict:
             continue
         if task_cell.value:
             last_task = str(task_cell.value).strip()
+            if last_task not in seen_tasks:
+                source_tasks.append(last_task)
+                seen_tasks.add(last_task)
             last_ticket = ticket_key(task_cell.hyperlink.target if task_cell.hyperlink else "")
         task = last_task or ""
         ticket = ticket_key(task_cell.hyperlink.target if task_cell.value and task_cell.hyperlink else "")
@@ -535,6 +540,11 @@ def build(path: Path = DEFAULT_XLSX) -> dict:
             })
 
     mark_suspicious_copy(entries)
+    allowed = set(source_tasks)
+    dropped_tasks = sorted({entry["task"] for entry in entries if entry["task"] not in allowed})
+    entries = [entry for entry in entries if entry["task"] in allowed]
+    vacations = [item for item in vacations if item.get("task") in allowed]
+    blank_rows = [item for item in blank_rows if item.get("task") in allowed]
     deduped_notes = []
     for note in parse_notes:
         if note not in deduped_notes:
@@ -568,6 +578,8 @@ def build(path: Path = DEFAULT_XLSX) -> dict:
         "unparsed": unparsed,
         "parseNotes": deduped_notes,
         "blankRows": blank_rows,
+        "sourceTasks": source_tasks,
+        "droppedTasks": dropped_tasks,
     }
 
 
@@ -593,21 +605,17 @@ def mark_suspicious_copy(entries: list[dict]) -> None:
 
 
 def upsert_catalog(payload: dict) -> None:
-    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    item = {
-        "id": TIMELINE_ID,
-        "title": "РМ Орига",
-        "period": "12 октября 2026 — 10 мая 2027",
-        "file": OUT.name,
+    catalog = {
+        "default": TIMELINE_ID,
+        "timelines": [
+            {
+                "id": TIMELINE_ID,
+                "title": "РМ Орига",
+                "period": "12 октября 2026 — 10 мая 2027",
+                "file": OUT.name,
+            }
+        ],
     }
-    timelines = catalog.setdefault("timelines", [])
-    for index, existing in enumerate(timelines):
-        if existing.get("id") == TIMELINE_ID:
-            timelines[index] = item
-            break
-    else:
-        timelines.append(item)
-    catalog.setdefault("default", "h2-2026")
     CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -620,6 +628,7 @@ def main() -> None:
     upsert_catalog(payload)
     tasks = {entry["task"] for entry in payload["entries"]}
     print(f"wrote {OUT.name}: {len(payload['entries'])} entries, {len(tasks)} tasks, {len(payload['weeks'])} weeks")
+    print(f"source tasks {len(payload['sourceTasks'])}, dropped {payload['droppedTasks']}")
     print(f"vacations {len(payload['vacations'])}, unparsed {len(payload['unparsed'])}, blank {len(payload['blankRows'])}")
     if payload["unparsed"]:
         for item in payload["unparsed"]:
