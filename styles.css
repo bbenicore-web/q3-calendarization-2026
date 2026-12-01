@@ -222,6 +222,7 @@ input[type="search"], select {
 }
 input[type="search"] { min-width: 240px; flex: 1; }
 .chip-group { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.chip-group[hidden] { display: none; }
 #quarterChips:not([hidden]) {
   padding-right: 0.65rem;
   margin-right: 0.15rem;
@@ -290,6 +291,14 @@ tr:hover td { background: #1b2430; }
 th.sticky-col { z-index: 4; }
 .col-team { left: 0; min-width: 128px; }
 .col-task { left: 128px; min-width: 240px; max-width: 320px; }
+.person-gantt .col-task { left: 0; }
+tr.task-group td,
+tr.task-group:hover td {
+  background: #1a2433 !important;
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
 
 .team-badge {
   display: inline-block;
