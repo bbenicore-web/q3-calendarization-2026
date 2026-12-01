@@ -36,6 +36,9 @@
       <nav class="tabs" id="tabs">
         <button class="tab active" data-tab="gantt">Задачи и специальности</button>
         <button class="tab" data-tab="conflicts">Пересечения</button>
+        <button class="tab" data-tab="vacations" hidden>Отпуска</button>
+        <button class="tab" data-tab="deadline" hidden>После 19.02</button>
+        <button class="tab" data-tab="needs" hidden>Потребности</button>
         <button class="tab" data-tab="weekly">Сводка</button>
         <button class="tab" data-tab="roles">Роли × недели</button>
         <button class="tab" data-tab="capacity">Человеко-дни</button>
@@ -45,11 +48,12 @@
         <input type="search" id="search" placeholder="Поиск по роли или типу…">
         <select id="roleFilter"><option value="">Все роли</option></select>
         <select id="typeFilter"><option value="">Все типы</option></select>
+        <select id="personFilter" hidden><option value="">Все исполнители</option></select>
         <div class="chip-group" id="quarterChips" aria-label="Кварталы"></div>
         <div class="chip-group" id="teamChips" aria-label="Команды"></div>
       </section>
 
-      <div class="legend">
+      <div class="legend" id="legend">
         <span><i class="dot conflict"></i> Пересечение роли</span>
         <span><i class="dot vacation"></i> Отпуск</span>
         <span><i class="dot current"></i> Текущая неделя</span>
@@ -62,7 +66,20 @@
         <div class="table-wrap"><table id="ganttTable"><thead></thead><tbody></tbody></table></div>
       </section>
       <section class="panel" id="panel-conflicts">
+        <p class="panel-note" id="conflictsNote" hidden></p>
         <div class="table-wrap"><table id="conflictsTable"><thead></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel" id="panel-vacations">
+        <p class="panel-note" id="vacationsNote"></p>
+        <div class="table-wrap"><table id="vacationsTable"><thead></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel" id="panel-deadline">
+        <p class="panel-note" id="deadlineNote"></p>
+        <div class="table-wrap"><table id="deadlineTable"><thead></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel" id="panel-needs">
+        <p class="panel-note" id="needsNote"></p>
+        <div class="table-wrap"><table id="needsTable"><thead></thead><tbody></tbody></table></div>
       </section>
       <section class="panel" id="panel-weekly">
         <div class="table-wrap"><table id="weeklyTable"><thead></thead><tbody></tbody></table></div>

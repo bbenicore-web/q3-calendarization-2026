@@ -288,6 +288,156 @@ export function formatWeekLabel(iso) {
   return `${day}.${month}`;
 }
 
+function personTaskLabel(teams, entry) {
+  const full = teamFull(teams, entry.team);
+  const role = entry.role ? ` · ${entry.role}` : '';
+  return `[${full}] ${entry.task || ''}${role}`;
+}
+
+export function personOverloads(data = {}) {
+  const teams = data.teams || {};
+  const holiday = new Set(data.holidayWeeks || []);
+  const labels = new Map((data.weeks || []).map((week) => [week.iso, week.label]));
+  const grouped = new Map();
+  for (const entry of data.entries || []) {
+    if (!entry.isPerson || entry.isNeed || entry.noCalendar) continue;
+    const person = String(entry.resource || '').trim();
+    if (!person || person === '—' || person === '?' || person === '-') continue;
+    for (const [iso, value] of Object.entries(entry.weeks || {})) {
+      if (!value || isVacation(value) || holiday.has(iso)) continue;
+      const days = occupancyDays(value);
+      if (days <= 0) continue;
+      const key = `${person}\0${iso}`;
+      if (!grouped.has(key)) {
+        grouped.set(key, { person, week: iso, days: 0, tasks: [], roles: new Set(), teamKeys: new Set(), entries: [] });
+      }
+      const bucket = grouped.get(key);
+      bucket.days += days;
+      bucket.entries.push(entry);
+      bucket.roles.add(entry.role || '');
+      bucket.teamKeys.add(entry.team || '');
+      const label = personTaskLabel(teams, entry);
+      if (!bucket.tasks.includes(label)) bucket.tasks.push(label);
+    }
+  }
+  const conflicts = [];
+  for (const bucket of grouped.values()) {
+    const tasks = new Set(bucket.entries.map((entry) => entry.task || ''));
+    if (tasks.size < 2 || bucket.days <= 5) continue;
+    const teamKeys = [...bucket.teamKeys].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
+    conflicts.push({
+      week: bucket.week,
+      weekLabel: labels.get(bucket.week) || formatWeekLabel(bucket.week),
+      person: bucket.person,
+      days: bucket.days,
+      tasks: bucket.tasks,
+      roles: [...bucket.roles].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru')),
+      teamKeys,
+      teams: teamKeys.map((key) => teamFull(teams, key)),
+      suspicious: bucket.entries.length > 0 && bucket.entries.every((entry) => (entry.flags || []).includes('suspicious-copy')),
+    });
+  }
+  conflicts.sort((a, b) => a.week.localeCompare(b.week) || b.days - a.days || a.person.localeCompare(b.person, 'ru'));
+  return conflicts;
+}
+
+export function vacationConflicts(data = {}) {
+  const labels = new Map((data.weeks || []).map((week) => [week.iso, week.label]));
+  const byKey = new Map();
+  for (const vacation of data.vacations || []) {
+    if (!vacation || !vacation.person || !vacation.week) continue;
+    const key = `${vacation.person}\0${vacation.week}`;
+    if (!byKey.has(key)) {
+      byKey.set(key, { person: vacation.person, week: vacation.week, sources: [] });
+    }
+    const source = vacation.raw || vacation.source || '';
+    if (source && !byKey.get(key).sources.includes(source)) byKey.get(key).sources.push(source);
+  }
+  const conflicts = [];
+  for (const vacation of byKey.values()) {
+    const tasks = [];
+    for (const entry of data.entries || []) {
+      if (!entry.isPerson || entry.isNeed) continue;
+      if (entry.resource !== vacation.person) continue;
+      const value = entry.weeks && entry.weeks[vacation.week];
+      if (!value || isVacation(value)) continue;
+      const days = occupancyDays(value);
+      if (days <= 0) continue;
+      tasks.push({
+        task: entry.task || '',
+        role: entry.role || '',
+        team: entry.team || '',
+        days,
+      });
+    }
+    if (!tasks.length) continue;
+    conflicts.push({
+      person: vacation.person,
+      week: vacation.week,
+      weekLabel: labels.get(vacation.week) || formatWeekLabel(vacation.week),
+      tasks,
+      source: vacation.sources.join('; '),
+    });
+  }
+  conflicts.sort((a, b) => a.week.localeCompare(b.week) || a.person.localeCompare(b.person, 'ru'));
+  return conflicts;
+}
+
+export function workAfterDeadline(data = {}) {
+  const deadline = data.deadline || '';
+  if (!deadline) return [];
+  const labels = new Map((data.weeks || []).map((week) => [week.iso, week.label]));
+  const items = [];
+  for (const entry of data.entries || []) {
+    if (entry.noCalendar) continue;
+    const weeks = Object.entries(entry.weeks || {})
+      .filter(([iso, value]) => iso > deadline && value && !isVacation(value) && occupancyDays(value) > 0)
+      .map(([iso, value]) => ({
+        week: iso,
+        label: labels.get(iso) || formatWeekLabel(iso),
+        days: occupancyDays(value),
+      }));
+    if (!weeks.length) continue;
+    items.push({
+      team: entry.team || '',
+      task: entry.task || '',
+      role: entry.role || '',
+      resource: entry.resource || '',
+      row: entry.row,
+      weeks,
+    });
+  }
+  items.sort((a, b) => a.weeks[0].week.localeCompare(b.weeks[0].week) || a.task.localeCompare(b.task, 'ru'));
+  return items;
+}
+
+export function resourceNeeds(data = {}) {
+  const labels = new Map((data.weeks || []).map((week) => [week.iso, week.label]));
+  const grouped = new Map();
+  for (const entry of data.entries || []) {
+    const needed = entry.isNeed || /потребност/i.test(entry.resource || '');
+    if (!needed) continue;
+    for (const [iso, value] of Object.entries(entry.weeks || {})) {
+      if (!value || isVacation(value)) continue;
+      const key = `${iso}\0${entry.role || ''}`;
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          week: iso,
+          weekLabel: labels.get(iso) || formatWeekLabel(iso),
+          role: entry.role || '',
+          tasks: [],
+          count: 0,
+        });
+      }
+      const bucket = grouped.get(key);
+      bucket.count += 1;
+      const label = personTaskLabel(data.teams || {}, entry);
+      if (!bucket.tasks.includes(label)) bucket.tasks.push(label);
+    }
+  }
+  return [...grouped.values()].sort((a, b) => a.week.localeCompare(b.week) || a.role.localeCompare(b.role, 'ru'));
+}
+
 export function processTimeline(raw = {}) {
   const entries = Array.isArray(raw.entries) ? raw.entries : [];
   const teams = normalizeTeams(raw.teams, entries);
@@ -349,7 +499,7 @@ export function processTimeline(raw = {}) {
     });
   }
 
-  return {
+  const result = {
     generated: raw.generated || null,
     title: raw.title || null,
     teams,
@@ -358,6 +508,20 @@ export function processTimeline(raw = {}) {
     conflicts,
     weekly,
   };
+  if (raw.personMode) {
+    result.personMode = true;
+    result.deadline = raw.deadline || null;
+    result.holidayWeeks = Array.isArray(raw.holidayWeeks) ? raw.holidayWeeks : [];
+    result.vacations = Array.isArray(raw.vacations) ? raw.vacations : [];
+    result.nameMerges = Array.isArray(raw.nameMerges) ? raw.nameMerges : [];
+    result.notMerged = Array.isArray(raw.notMerged) ? raw.notMerged : [];
+    result.unparsed = Array.isArray(raw.unparsed) ? raw.unparsed : [];
+    result.personConflicts = personOverloads(result);
+    result.vacationConflicts = vacationConflicts(result);
+    result.afterDeadline = workAfterDeadline(result);
+    result.needs = resourceNeeds(result);
+  }
+  return result;
 }
 
 export function roleMatrix(data) {
