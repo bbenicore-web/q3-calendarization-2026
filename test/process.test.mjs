@@ -82,8 +82,10 @@ test('h2-2026 timeline processes with expected teams and week span', () => {
 test('published catalog has current teams including Тарифы and no Роуминг/VAS', () => {
   const catalog = JSON.parse(readFileSync(new URL('../timelines.json', import.meta.url), 'utf8'));
   assert.equal(catalog.default, 'h2-2026');
-  assert.equal(catalog.timelines.length, 1);
+  assert.equal(catalog.timelines.length, 2);
   assert.equal(catalog.timelines[0].file, 'data-h2-2026.json');
+  assert.equal(catalog.timelines[1].id, 'origa-2026');
+  assert.equal(catalog.timelines[1].file, 'data-origa-2026.json');
   const labels = JSON.stringify(catalog);
   assert.equal(/роуминг|VAS|Ева/i.test(labels), false);
 

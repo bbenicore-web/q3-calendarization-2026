@@ -17,6 +17,7 @@ export function anonymizeEntry(entry = {}) {
     task: 'задача',
     resource: specialtyLabel(entry),
     ticket: '',
+    notes: [],
   };
 }
 
@@ -46,8 +47,15 @@ export function anonymizeTimeline(raw = {}) {
     : [];
   return {
     ...raw,
+    personMode: false,
     teams: anonymizeTeams(raw.teams, extraKeys),
     entries: Array.isArray(raw.entries) ? raw.entries.map(anonymizeEntry) : [],
+    vacations: [],
+    nameMerges: [],
+    notMerged: [],
+    unparsed: [],
+    parseNotes: [],
+    blankRows: [],
   };
 }
 
